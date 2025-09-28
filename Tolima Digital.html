@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="es" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tolima Digital</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://kit.fontawesome.com/4a05f3a0c5.js" crossorigin="anonymous"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .module-card { transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out; }
+        .module-card:hover { transform: translateY(-5px); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+        .glass-bg { backdrop-filter: blur(10px); background-color: rgba(255, 255, 255, 0.5); }
+        .progress-bar-inner { transition: width 0.5s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .fade-in { animation: fadeIn 0.5s ease-out forwards; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center p-4 text-gray-800">
+
+    <!-- Mensaje de Carga y Autenticación -->
+    <div id="loading-overlay" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center fade-in">
+        <div class="bg-white rounded-xl shadow-2xl p-8 text-center max-w-sm">
+            <i class="fas fa-spinner fa-spin text-purple-600 text-5xl mb-4"></i>
+            <h2 class="text-xl font-bold">Cargando Tolima Digital...</h2>
+            <p class="mt-2 text-sm text-gray-600">Conectando con tu progreso.</p>
+        </div>
+    </div>
+
+    <!-- Contenedor Principal de la App -->
+    <div id="app-container" class="w-full max-w-3xl glass-bg rounded-2xl shadow-xl p-6 md:p-10 my-8 hidden">
+
+        <!-- Encabezado de la App -->
+        <header class="flex flex-col items-center text-center mb-8">
+            <div class="flex items-center space-x-2">
+                <i class="fas fa-seedling text-3xl md:text-4xl text-green-500"></i>
+                <h1 class="text-3xl md:text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-purple-500 to-indigo-600 tracking-tight">
+                    Tolima Digital
+                </h1>
+            </div>
+            <p id="user-info" class="mt-2 text-xs text-gray-500">
+                Cargando usuario...
+            </p>
+        </header>
+
+        <!-- Contenedor para Vistas de la App -->
+        <main id="app-content">
+            <!-- Vistas se inyectarán aquí dinámicamente -->
+        </main>
+    </div>
+
+    <!-- Contenedor de Mensajes Modales -->
+    <div id="message-box" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-xl shadow-2xl p-6 text-center max-w-sm w-full">
+            <h3 id="message-title" class="text-lg font-bold mb-2"></h3>
+            <p id="message-text" class="text-gray-600 mb-4"></p>
+            <button id="message-button" class="bg-indigo-600 text-white font-bold py-2 px-6 rounded-full w-full hover:bg-indigo-700 transition">Cerrar</button>
+        </div>
+    </div>
+
+    <!-- Firebase JS -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the Canvas environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        // Configuración de la aplicación
+        let app;
+        let db;
+        let auth;
+        let userId = null;
+        let userProgress = {};
+        const PROGRESS_COLLECTION_NAME = 'progress';
+
+        // Elementos del DOM
+        const appContent = document.getElementById('app-content');
+        const userInfo = document.getElementById('user-info');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const appContainer = document.getElementById('app-container');
+        const messageBox = document.getElementById('message-box');
+        const messageTitle = document.getElementById('message-title');
+        const messageText = document.getElementById('message-text');
+        const messageButton = document.getElementById('message-button');
+
+        // Contenido de los módulos y preguntas de trivia
+        const modules = [
+            {
+                id: 'module1',
+                title: 'Uso Básico del Computador',
+                icon: 'fas fa-desktop',
+                description: 'Aprende a usar el teclado, el mouse y los programas esenciales.',
+                content: `
+                    <h3 class="text-2xl font-bold text-gray-900 mb-4">Conceptos Clave</h3>
+                    <p class="text-gray-700 mb-4">Entender el funcionamiento básico de un computador es el primer paso para dominar la tecnología. Un computador se compone de hardware (las partes físicas) y software (los programas y aplicaciones). Hardware incluye el monitor, el teclado, el mouse y la unidad central de procesamiento (CPU). El software es lo que permite que el hardware funcione, como el sistema operativo (Windows, macOS, Linux) y las aplicaciones que usamos a diario.</p>
+                    <p class="text-gray-700 mb-4">El teclado es una herramienta fundamental para escribir y dar comandos. El mouse, por otro lado, se usa para interactuar con la interfaz gráfica, seleccionando íconos y navegando por menús. Aprender a usar estos dos dispositivos de manera eficiente te ayudará a ser más productivo.</p>
+                    <div class="flex justify-center my-6">
+                        <img src="https://placehold.co/600x400/22c55e/ffffff?text=Uso+Basico+del+Computador" class="rounded-lg shadow-md max-w-full h-auto" alt="Conceptos básicos de un computador.">
+                    </div>
+                `,
+                quiz: [
+                    { question: '¿Cuál es la parte física de un computador?', options: ['Software', 'Hardware', 'Aplicación'], answer: 'Hardware' },
+                    { question: '¿Qué se usa para dar comandos y escribir?', options: ['Mouse', 'Pantalla', 'Teclado'], answer: 'Teclado' },
+                    { question: '¿Qué tipo de programa permite que el hardware funcione?', options: ['Sistema Operativo', 'Juego', 'Documento'], answer: 'Sistema Operativo' }
+                ]
+            },
+            {
+                id: 'module2',
+                title: 'Navegación en Internet',
+                icon: 'fas fa-globe',
+                description: 'Descubre cómo explorar la web de forma segura y efectiva.',
+                content: `
+                    <h3 class="text-2xl font-bold text-gray-900 mb-4">Explorando la Red</h3>
+                    <p class="text-gray-700 mb-4">La navegación por internet, también conocida como "surfear la web", es el proceso de explorar y acceder a información en la World Wide Web. Para hacerlo, necesitas un navegador web como Chrome, Firefox o Safari. Estos programas actúan como una puerta de entrada a millones de páginas web.</p>
+                    <p class="text-gray-700 mb-4">Las direcciones web, o URL, son como la dirección de una casa en internet. Por ejemplo, "https://www.google.com" es la URL del buscador más popular. Es importante saber cómo buscar información de manera eficiente usando palabras clave y cómo reconocer sitios web seguros (aquellos que tienen un candado o "https" en la barra de dirección).</p>
+                    <div class="flex justify-center my-6">
+                        <img src="https://placehold.co/600x400/3b82f6/ffffff?text=Navegacion+en+Internet" class="rounded-lg shadow-md max-w-full h-auto" alt="Conceptos de navegación web.">
+                    </div>
+                `,
+                quiz: [
+                    { question: '¿Qué programa usas para navegar por internet?', options: ['Procesador de texto', 'Navegador web', 'Hoja de cálculo'], answer: 'Navegador web' },
+                    { question: '¿Qué indica una dirección web segura?', options: ['"http"', '"www"', '"https"'], answer: '"https"' },
+                    { question: '¿Qué es una URL?', options: ['Una contraseña', 'Una dirección web', 'Un programa'], answer: 'Una dirección web' }
+                ]
+            },
+            {
+                id: 'module3',
+                title: 'Creación y Gestión de Correos',
+                icon: 'fas fa-envelope',
+                description: 'Aprende a crear y usar tu correo electrónico para comunicarte profesionalmente.',
+                content: `
+                    <h3 class="text-2xl font-bold text-gray-900 mb-4">Tu Identidad Digital</h3>
+                    <p class="text-gray-700 mb-4">Un correo electrónico (email) es una de las herramientas de comunicación digital más importantes. Te permite enviar y recibir mensajes, documentos y fotos de manera casi instantánea a cualquier persona en el mundo. Un buen correo electrónico debe tener un nombre de usuario profesional y una contraseña segura que combine letras, números y símbolos.</p>
+                    <p class="text-gray-700 mb-4">Los correos electrónicos se organizan en carpetas como "Bandeja de Entrada" (para los mensajes que recibes), "Enviados" (para los que mandas) y "Borradores" (para los que aún no has terminado). Es vital saber cómo adjuntar archivos y responder a mensajes de forma clara y respetuosa.</p>
+                    <div class="flex justify-center my-6">
+                        <img src="https://placehold.co/600x400/ef4444/ffffff?text=Creacion+y+Gestion+de+Correos" class="rounded-lg shadow-md max-w-full h-auto" alt="Conceptos básicos de correo electrónico.">
+                    </div>
+                `,
+                quiz: [
+                    { question: '¿Qué es una "Bandeja de Entrada"?', options: ['Carpeta para mensajes enviados', 'Carpeta para mensajes recibidos', 'Carpeta para borradores'], answer: 'Carpeta para mensajes recibidos' },
+                    { question: '¿Cuál es el propósito principal de un correo electrónico?', options: ['Jugar', 'Comunicarse', 'Comprar'], answer: 'Comunicarse' },
+                    { question: '¿Qué es importante para una contraseña de correo?', options: ['Que sea fácil de recordar', 'Que contenga solo números', 'Que sea compleja y segura'], answer: 'Que sea compleja y segura' }
+                ]
+            },
+            {
+                id: 'module4',
+                title: 'Seguridad Digital',
+                icon: 'fas fa-shield-alt',
+                description: 'Protege tu información personal y navega de forma segura.',
+                content: `
+                    <h3 class="text-2xl font-bold text-gray-900 mb-4">Protegiendo tus Datos</h3>
+                    <p class="text-gray-700 mb-4">La seguridad digital, o ciberseguridad, es la práctica de proteger tu información y tus dispositivos de amenazas en línea. Esto incluye desde virus informáticos hasta intentos de robo de identidad (phishing). Es crucial ser cauteloso con la información personal que compartes en línea y usar contraseñas únicas y fuertes para cada una de tus cuentas.</p>
+                    <p class="text-gray-700 mb-4">Nunca hagas clic en enlaces sospechosos o descargues archivos de fuentes que no conoces. Si un correo electrónico parece demasiado bueno para ser verdad o te pide información personal, es probable que sea un intento de fraude. Mantener tu software actualizado y usar un antivirus son pasos esenciales para mantener tu seguridad.</p>
+                    <div class="flex justify-center my-6">
+                        <img src="https://placehold.co/600x400/9b59b6/ffffff?text=Seguridad+Digital" class="rounded-lg shadow-md max-w-full h-auto" alt="Consejos de seguridad digital.">
+                    </div>
+                `,
+                quiz: [
+                    { question: '¿Qué es el "phishing"?', options: ['Un tipo de juego', 'Un intento de robo de información', 'Un programa de edición de fotos'], answer: 'Un intento de robo de información' },
+                    { question: '¿Qué debes hacer con los enlaces sospechosos?', options: ['Hacer clic de inmediato', 'Ignorarlos o borrarlos', 'Descargarlos para verificar'], answer: 'Ignorarlos o borrarlos' },
+                    { question: '¿Por qué es importante usar contraseñas fuertes?', options: ['Para que sean fáciles de recordar', 'Para proteger tus datos', 'Para que sean más cortas'], answer: 'Para proteger tus datos' }
+                ]
+            },
+            {
+                id: 'module5',
+                title: 'Aprendizaje Continuo',
+                icon: 'fas fa-graduation-cap',
+                description: 'Desarrolla habilidades digitales con actividades prácticas y proyectos.',
+                content: `
+                    <h3 class="text-2xl font-bold text-gray-900 mb-4">Creciendo con la Tecnología</h3>
+                    <p class="text-gray-700 mb-4">El mundo digital evoluciona constantemente, y por eso el aprendizaje continuo es vital. No se trata solo de consumir información, sino de crear y participar. Realizar proyectos prácticos, como crear una presentación, editar un video o diseñar un simple sitio web, refuerza las habilidades que has aprendido de manera significativa. </p>
+                    <p class="text-gray-700 mb-4">Busca comunidades en línea o grupos locales donde puedas compartir tus conocimientos y aprender de otros. Plataformas de aprendizaje en línea como YouTube, Coursera o Khan Academy ofrecen una gran variedad de cursos y tutoriales gratuitos que te ayudarán a profundizar en temas de tu interés. La curiosidad y la práctica son tus mejores aliados en este viaje.</p>
+                    <div class="flex justify-center my-6">
+                        <img src="https://placehold.co/600x400/10b981/ffffff?text=Aprendizaje+Continuo" class="rounded-lg shadow-md max-w-full h-auto" alt="Consejos para el aprendizaje continuo.">
+                    </div>
+                `,
+                quiz: [
+                    { question: '¿Cuál es una forma de reforzar tus habilidades?', options: ['Leer sin practicar', 'Realizar proyectos prácticos', 'Ver videos sin hacer nada'], answer: 'Realizar proyectos prácticos' },
+                    { question: '¿Qué es importante en el aprendizaje continuo?', options: ['La pasividad', 'La curiosidad y la práctica', 'Memorizar sin entender'], answer: 'La curiosidad y la práctica' },
+                    { question: '¿Cómo puedes profundizar en un tema digital?', options: ['Ignorando las comunidades en línea', 'Usando plataformas de aprendizaje en línea', 'No compartiendo tus conocimientos'], answer: 'Usando plataformas de aprendizaje en línea' }
+                ]
+            }
+        ];
+
+        // Lógica de Vistas
+        function renderHome() {
+            appContent.innerHTML = `
+                <div class="text-center fade-in">
+                    <h2 class="text-2xl md:text-3xl font-bold text-gray-900 mb-4">¡Bienvenido a Tolima Digital!</h2>
+                    <p class="text-gray-600 mb-8 max-w-md mx-auto">
+                        Aprende sobre el mundo digital a tu propio ritmo. Explora nuestros módulos y pon a prueba tus conocimientos con trivias interactivas.
+                    </p>
+                    <button id="start-button" class="bg-indigo-600 text-white font-bold py-3 px-8 rounded-full shadow-lg hover:bg-indigo-700 transform hover:scale-105 transition duration-300">
+                        Comenzar Ahora <i class="fas fa-arrow-right ml-2"></i>
+                    </button>
+                </div>
+            `;
+            document.getElementById('start-button').addEventListener('click', renderModuleList);
+        }
+
+        function renderModuleList() {
+            const moduleCards = modules.map(mod => {
+                const isCompleted = userProgress[mod.id]?.completed;
+                const progress = userProgress[mod.id]?.score || 0;
+                const progressColor = progress >= 75 ? 'bg-green-500' : 'bg-purple-500';
+                const progressText = progress >= 75 ? 'Completado' : `${progress}%`;
+                
+                return `
+                    <div class="module-card bg-white rounded-2xl p-6 shadow-md flex items-start space-x-4 border border-gray-200 fade-in">
+                        <div class="w-12 h-12 flex-shrink-0 flex items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-purple-500 text-white text-xl shadow-md">
+                            <i class="${mod.icon}"></i>
+                        </div>
+                        <div class="flex-grow">
+                            <h3 class="font-bold text-lg text-gray-900 flex justify-between items-center">
+                                <span>${mod.title}</span>
+                                ${isCompleted ? `<i class="fas fa-check-circle text-green-500 ml-2"></i>` : ''}
+                            </h3>
+                            <p class="text-gray-600 text-sm mt-1">${mod.description}</p>
+                            <div class="mt-4 flex items-center space-x-3">
+                                <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+                                    <div class="progress-bar-inner ${progressColor} h-full rounded-full" style="width: ${progress}%"></div>
+                                </div>
+                                <span class="text-xs font-semibold text-gray-500">${progressText}</span>
+                            </div>
+                            <button data-module-id="${mod.id}" class="view-module-btn mt-4 w-full text-indigo-600 font-semibold py-2 px-4 rounded-full border border-indigo-600 hover:bg-indigo-600 hover:text-white transition duration-300">
+                                Explorar
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            appContent.innerHTML = `
+                <div class="fade-in">
+                    <h2 class="text-2xl md:text-3xl font-bold text-gray-900 mb-6 text-center">Módulos de Aprendizaje</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        ${moduleCards}
+                    </div>
+                </div>
+            `;
+            document.querySelectorAll('.view-module-btn').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const moduleId = e.target.dataset.moduleId;
+                    renderModule(moduleId);
+                });
+            });
+        }
+
+        function renderModule(moduleId) {
+            const module = modules.find(m => m.id === moduleId);
+            if (!module) return;
+            appContent.innerHTML = `
+                <div class="bg-white rounded-xl shadow-lg p-6 md:p-8 fade-in">
+                    <button id="back-to-list-btn" class="text-gray-500 hover:text-gray-700 transition mb-4">
+                        <i class="fas fa-arrow-left mr-2"></i> Volver a Módulos
+                    </button>
+                    <h2 class="text-2xl md:text-3xl font-bold text-gray-900 mb-4">${module.title}</h2>
+                    <div class="prose max-w-none text-gray-700">
+                        ${module.content}
+                    </div>
+                    <div class="mt-8 pt-6 border-t border-gray-200">
+                        <button id="start-quiz-btn" data-module-id="${module.id}" class="w-full bg-green-600 text-white font-bold py-3 px-8 rounded-full shadow-lg hover:bg-green-700 transform hover:scale-105 transition duration-300">
+                            Hacer la Trivia <i class="fas fa-gamepad ml-2"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('back-to-list-btn').addEventListener('click', renderModuleList);
+            document.getElementById('start-quiz-btn').addEventListener('click', (e) => {
+                const id = e.target.dataset.moduleId;
+                renderQuiz(id);
+            });
+        }
+        
+        // Estado del Quiz
+        let currentQuiz = {};
+
+        function renderQuiz(moduleId) {
+            const module = modules.find(m => m.id === moduleId);
+            if (!module) return;
+
+            currentQuiz = {
+                moduleId: moduleId,
+                questions: module.quiz,
+                currentQuestionIndex: 0,
+                score: 0,
+                completed: false
+            };
+
+            showQuestion();
+        }
+
+        function showQuestion() {
+            const { questions, currentQuestionIndex } = currentQuiz;
+            const question = questions[currentQuestionIndex];
+            const isLastQuestion = currentQuestionIndex === questions.length - 1;
+
+            appContent.innerHTML = `
+                <div class="bg-white rounded-xl shadow-lg p-6 md:p-8 fade-in">
+                    <button id="back-to-module-btn" class="text-gray-500 hover:text-gray-700 transition mb-4">
+                        <i class="fas fa-arrow-left mr-2"></i> Volver al Módulo
+                    </button>
+                    <h3 class="text-xl md:text-2xl font-bold text-gray-900 mb-6">
+                        Pregunta ${currentQuestionIndex + 1} de ${questions.length}
+                    </h3>
+                    <p class="text-gray-800 text-lg mb-6">${question.question}</p>
+                    <div class="grid grid-cols-1 gap-4">
+                        ${question.options.map((option, index) => `
+                            <button data-answer="${option}" class="quiz-option-btn w-full bg-gray-100 text-gray-800 font-semibold py-3 px-6 rounded-xl text-left hover:bg-purple-100 transition duration-300">
+                                <span class="text-purple-600 font-bold mr-2">${String.fromCharCode(65 + index)}.</span> ${option}
+                            </button>
+                        `).join('')}
+                    </div>
+                    <div id="feedback-message" class="mt-6 text-center text-sm font-semibold hidden"></div>
+                    <button id="next-question-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-8 rounded-full mt-6 shadow-lg hover:bg-indigo-700 transform hover:scale-105 transition duration-300 hidden">
+                        ${isLastQuestion ? 'Ver Resultados' : 'Siguiente Pregunta'} <i class="fas fa-arrow-right ml-2"></i>
+                    </button>
+                </div>
+            `;
+
+            document.getElementById('back-to-module-btn').addEventListener('click', () => renderModule(currentQuiz.moduleId));
+            const optionButtons = document.querySelectorAll('.quiz-option-btn');
+            optionButtons.forEach(button => {
+                button.addEventListener('click', handleAnswer);
+            });
+        }
+
+        function handleAnswer(e) {
+            const selectedAnswer = e.target.dataset.answer;
+            const question = currentQuiz.questions[currentQuiz.currentQuestionIndex];
+            const feedbackMessageEl = document.getElementById('feedback-message');
+            const nextButton = document.getElementById('next-question-btn');
+
+            document.querySelectorAll('.quiz-option-btn').forEach(btn => {
+                btn.disabled = true;
+                btn.classList.remove('hover:bg-purple-100');
+                if (btn.dataset.answer === question.answer) {
+                    btn.classList.add('bg-green-200', 'border', 'border-green-500');
+                } else if (btn.dataset.answer === selectedAnswer) {
+                    btn.classList.add('bg-red-200', 'border', 'border-red-500');
+                }
+            });
+
+            if (selectedAnswer === question.answer) {
+                currentQuiz.score++;
+                feedbackMessageEl.textContent = '¡Correcto! 🎉';
+                feedbackMessageEl.classList.remove('text-red-600');
+                feedbackMessageEl.classList.add('text-green-600');
+            } else {
+                feedbackMessageEl.textContent = `Incorrecto. La respuesta correcta era: "${question.answer}".`;
+                feedbackMessageEl.classList.remove('text-green-600');
+                feedbackMessageEl.classList.add('text-red-600');
+            }
+
+            feedbackMessageEl.classList.remove('hidden');
+            nextButton.classList.remove('hidden');
+            nextButton.addEventListener('click', nextQuestion, { once: true });
+        }
+
+        function nextQuestion() {
+            currentQuiz.currentQuestionIndex++;
+            if (currentQuiz.currentQuestionIndex < currentQuiz.questions.length) {
+                showQuestion();
+            } else {
+                renderQuizResults();
+            }
+        }
+
+        async function renderQuizResults() {
+            const { moduleId, questions, score } = currentQuiz;
+            const totalQuestions = questions.length;
+            const percentage = Math.round((score / totalQuestions) * 100);
+            const isCompleted = percentage >= 75; // Considerar completado si el puntaje es 75% o más
+
+            // Actualizar progreso del usuario
+            userProgress[moduleId] = {
+                score: percentage,
+                completed: isCompleted,
+                lastAttempt: new Date().toISOString()
+            };
+            await saveProgress();
+
+            appContent.innerHTML = `
+                <div class="text-center bg-white rounded-xl shadow-lg p-6 md:p-8 fade-in">
+                    <h2 class="text-2xl md:text-3xl font-bold text-gray-900 mb-4">Resultados de la Trivia</h2>
+                    <div class="flex flex-col items-center">
+                        <div class="relative w-32 h-32 flex items-center justify-center rounded-full bg-gray-200">
+                            <div class="absolute w-28 h-28 rounded-full border-4 border-dashed border-purple-500 animate-spin-slow"></div>
+                            <span class="text-4xl font-bold text-indigo-600">${score}</span>
+                        </div>
+                        <p class="text-gray-600 text-sm mt-2">Respuestas Correctas de ${totalQuestions}</p>
+                    </div>
+                    <div class="my-6">
+                        <p class="text-xl font-bold text-gray-900">
+                            Tu puntaje es: <span class="${isCompleted ? 'text-green-600' : 'text-orange-500'}">${percentage}%</span>
+                        </p>
+                        ${isCompleted ? `
+                            <p class="text-green-600 font-semibold mt-2">¡Felicidades! Has completado este módulo.</p>
+                        ` : `
+                            <p class="text-orange-500 font-semibold mt-2">¡Sigue practicando! Puedes intentarlo de nuevo.</p>
+                        `}
+                    </div>
+                    <button id="go-to-modules-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-8 rounded-full shadow-lg hover:bg-indigo-700 transform hover:scale-105 transition duration-300">
+                        Volver a Módulos <i class="fas fa-list-alt ml-2"></i>
+                    </button>
+                </div>
+            `;
+            document.getElementById('go-to-modules-btn').addEventListener('click', renderModuleList);
+        }
+
+        // Lógica de Firestore
+        async function initializeFirebase() {
+            setLogLevel('debug');
+            if (Object.keys(firebaseConfig).length === 0) {
+                console.error("Firebase config is missing. App will run without persistence.");
+                hideLoadingOverlay();
+                renderHome();
+                return;
+            }
+
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        console.log("Authenticated with user ID:", userId);
+                        userInfo.textContent = `ID de Usuario: ${userId}`;
+                        
+                        // Oculta la pantalla de carga y muestra la página principal inmediatamente
+                        hideLoadingOverlay();
+                        renderHome();
+                        
+                        // Listener para el progreso del usuario
+                        const docRef = doc(db, `/artifacts/${appId}/users/${userId}/${PROGRESS_COLLECTION_NAME}/data`);
+                        onSnapshot(docRef, (docSnap) => {
+                            if (docSnap.exists()) {
+                                userProgress = docSnap.data().data || {};
+                                console.log("Progreso cargado desde Firestore:", userProgress);
+                                // Vuelve a renderizar la lista de módulos para que el progreso actualizado se refleje
+                                renderModuleList();
+                            } else {
+                                console.log("No se encontró progreso para este usuario. Creando uno nuevo.");
+                            }
+                        }, (error) => {
+                            console.error("Error al escuchar cambios en el progreso:", error);
+                            showMessage("Error", "No se pudo cargar tu progreso. Revisa tu conexión.");
+                        });
+                    } else {
+                        console.log("No user is signed in.");
+                        userId = crypto.randomUUID(); // Usar un ID de sesión local
+                        userInfo.textContent = `ID de Sesión Temporal: ${userId}`;
+                        hideLoadingOverlay();
+                        renderHome();
+                    }
+                });
+            } catch (error) {
+                console.error("Error initializing Firebase or authentication:", error);
+                showMessage("Error", "Hubo un problema al iniciar la aplicación. Puede que no funcione la persistencia.");
+                hideLoadingOverlay();
+                renderHome();
+            }
+        }
+
+        async function saveProgress() {
+            if (!db || !userId) {
+                console.log("Firestore no está disponible. No se guardará el progreso.");
+                return;
+            }
+            try {
+                const docRef = doc(db, `/artifacts/${appId}/users/${userId}/${PROGRESS_COLLECTION_NAME}/data`);
+                await setDoc(docRef, { data: userProgress }, { merge: true });
+                console.log("Progreso guardado exitosamente.");
+            } catch (error) {
+                console.error("Error al guardar el progreso:", error);
+                showMessage("Error al Guardar", "No se pudo guardar tu progreso. Intenta de nuevo más tarde.");
+            }
+        }
+
+        // Funciones de utilidad para el UI
+        function showMessage(title, text) {
+            messageTitle.textContent = title;
+            messageText.textContent = text;
+            messageBox.classList.remove('hidden');
+            messageButton.addEventListener('click', () => {
+                messageBox.classList.add('hidden');
+            }, { once: true });
+        }
+
+        function hideLoadingOverlay() {
+            loadingOverlay.classList.add('hidden');
+            appContainer.classList.remove('hidden');
+        }
+        
+        // Iniciar la aplicación
+        initializeFirebase();
+
+    </script>
+</body>
+</html>
